@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="mn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; worker-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="dark">
+  <title>Дэлхий</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app/app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <h1><span class="brand-mark" aria-hidden="true"></span><span data-text="title">Дэлхий</span></h1>
+    <span class="development" data-text="development">Туршилтын хувилбар</span>
+    <div class="languages" role="group" data-label="language">
+      <button type="button" data-language="mn" lang="mn" aria-label="Монгол" aria-pressed="true">MN</button>
+      <button type="button" data-language="en" lang="en" aria-label="English" aria-pressed="false">EN</button>
+    </div>
+  </header>
+  <main>
+    <div class="explorer">
+      <div class="stage" id="stage">
+        <p class="projection" data-text="projection">Ортографик тусгал</p>
+        <p id="status" role="status" hidden></p>
+        <canvas id="globe" aria-hidden="true"></canvas>
+        <div id="surface" tabindex="0" role="group" data-label="globe" aria-describedby="globe-help keyboard-help"></div>
+        <div id="source" hidden>
+          <button type="button" id="about" aria-haspopup="dialog" data-label="metadata">
+            <span>Made with Natural Earth</span>
+            <span data-text="credit"></span>
+          </button>
+        </div>
+        <div class="navigation" role="group" data-label="navigation">
+          <button type="button" id="reset" data-label="reset" data-text="reset">Эхлэлд</button>
+          <button type="button" id="zoom-out" data-label="zoomOut"><span aria-hidden="true">−</span></button>
+          <button type="button" id="zoom-in" data-label="zoomIn"><span aria-hidden="true">+</span></button>
+        </div>
+      </div>
+      <p class="gesture-guide" id="globe-help" data-text="gestures">Чирж эргүүлнэ · Дугуй эсвэл хоёр хуруугаар томруулна · Дарж цэг сонгоно</p>
+      <p class="visually-hidden" id="keyboard-help" data-text="keyboard"></p>
+    </div>
+    <aside class="details" data-label="details">
+      <section id="legend">
+        <h2 data-text="legend">Дэлхийн гадарга</h2>
+        <div class="key">
+          <span data-text="land"></span><span data-text="water"></span>
+          <span data-text="unknown" id="unknown" hidden></span>
+        </div>
+      </section>
+      <section hidden class="scale" aria-labelledby="field-title">
+        <h2 id="field-title" data-text="fieldTitle">Хиймэл скаляр орон</h2>
+        <div class="formula"><span>f = (x + 2z) / √5</span><span data-text="unit">нэгжгүй</span></div>
+        <div class="gradient" aria-hidden="true"></div>
+        <div class="ticks"><span>−1</span><span>0</span><span>+1</span></div>
+      </section>
+      <section aria-labelledby="point-title">
+        <h2 id="point-title" data-text="point">Сонгосон цэг</h2>
+        <dl class="readout" aria-live="polite" aria-atomic="true">
+          <dt data-text="latitude">Өргөрөг</dt><dd id="latitude">0.00°</dd>
+          <dt data-text="longitude">Уртраг</dt><dd id="longitude">0.00°</dd>
+          <dt id="value-label">Утга</dt><dd id="field-value">…</dd>
+        </dl>
+      </section>
+      <section aria-labelledby="layer-title">
+        <h2 id="layer-title" data-text="layers">Давхаргууд</h2>
+        <div class="layer-options">
+          <label><span data-text="land"></span><input type="checkbox" id="land" checked></label>
+          <label><span data-text="outline"></span><input type="checkbox" id="outline" checked></label>
+          <label><span data-text="grid">Шугамын тор</span><input type="checkbox" id="grid" checked></label>
+          <label><span data-text="curves">Хиймэл муруй</span><input type="checkbox" id="curves"></label>
+          <label><span data-text="field">Хиймэл орон</span><input type="checkbox" id="field"></label>
+        </div>
+      </section>
+    </aside>
+  </main>
+  <dialog id="metadata" aria-labelledby="source-title">
+    <form method="dialog"><button data-label="close">×</button></form>
+    <h2 id="source-title" data-text="metadata"></h2>
+    <p data-text="caveat"></p>
+    <pre id="source-info"></pre>
+    <details id="manifest"><summary data-text="manifest"></summary><pre></pre></details>
+    <details id="provenance"><summary data-text="provenance"></summary><pre></pre></details>
+  </dialog>
+</body>
+</html>

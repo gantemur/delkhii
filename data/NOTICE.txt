@@ -1,0 +1,8 @@
+Made with Natural Earth.
+https://www.naturalearthdata.com/about/terms-of-use/
+
+Natural Earth describes its distributed vector and raster data as public domain. Its terms disclaim accuracy and describe limited permissions for some upstream material, including European rivers and lakes. Consult the publisher's terms for details.
+
+Gazar prepared these layers from Natural Earth 1:110m land. The publisher payload and README identify land 4.0.0. The packaged VERSION.txt reads 4.1.0. The displayed outline follows the land union. The separate 4.1.0 comparison coastline is excluded.
+
+Inland waters are selective. Lake Michigan is included in land, while the Caspian Sea is a hole. A tiny invalid touching hole in source feature 78 was filled. Short physical shores remain on the antimeridian. Coordinate precision does not imply survey accuracy. Unsuitable for navigation.
