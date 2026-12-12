@@ -1,8 +1,5 @@
-import {
-  createOrthographicGrid,
-  sampleRegion,
-  sampleScalarField,
-} from '../vendor/bumbug/index.js';
+import { elevationPixels } from './elevation.js';
+import { createOrthographicGrid, sampleRegion, sampleScalarField } from '../vendor/bumbug/index.js';
 import { directionToChart } from '../geo/direction.js';
 import { classifier } from '../geo/earth.js';
 import { portFor } from './geometry.js';
@@ -53,7 +50,8 @@ export function membership(classify) {
 export function layout({ width, height, radius, frame, mode, k }, preview) {
   const w = Math.min(width, 2 * radius),
     h = Math.min(height, 2 * radius);
-  const target = mode === 'exact' ? 16 : mode === 'indexed' || radius > Math.min(width, height) * 4 ? 64 : 160;
+  const target =
+    mode === 'exact' ? 16 : mode === 'indexed' || radius > Math.min(width, height) * 4 ? 64 : 160;
   // Pad by less than one cell per axis. Binary-exact spacing prevents
   // asymmetric rounding on opposite sides of a fractional CSS viewport.
   const step = preview ? Math.max(1, Math.ceil((256 * Math.max(w, h)) / target) / 256) : 1;
@@ -113,7 +111,7 @@ export function gridCache() {
   };
 }
 
-export function* sample(view, preview, bundle, cache, observe) {
+export function* sample(view, preview, bundle, cache, observe, relief) {
   const spec = layout(view, preview);
   const { columns, rows, port, k } = spec;
   const cells = columns * rows;
@@ -141,7 +139,10 @@ export function* sample(view, preview, bundle, cache, observe) {
     maxStripMs: 0,
     outlinePending: preview && view.enabled.outline,
   };
-  if (!view.enabled.land && !view.enabled.field) return { pixels: null, info };
+  const elevation = view.enabled.elevation;
+  if (elevation && (!relief || view.enabled.land || view.enabled.field))
+    throw Error('Invalid elevation layer');
+  if (!elevation && !view.enabled.land && !view.enabled.field) return { pixels: null, info };
   const limit = view.mode === 'exact' ? 2048 : 32768;
   const height = preview ? rows : Math.min(rows, Math.max(1, Math.floor(limit / (columns * k * k))));
   const strips = Math.ceil(rows / height);
@@ -164,11 +165,17 @@ export function* sample(view, preview, bundle, cache, observe) {
     info.reused &&= reused;
     const ready = performance.now();
     const region = predicate && sampleRegion(grid, view.frame, predicate);
-    observe?.(y, region);
+
     const filled = performance.now();
-    const field = view.enabled.field && sampleScalarField(grid, view.frame, syntheticLayers.field.sample);
+    const field =
+      (elevation || view.enabled.field) &&
+      sampleScalarField(grid, view.frame, elevation ? relief.sample : syntheticLayers.field.sample);
+    observe?.(y, region, field);
     const sampled = performance.now();
-    pixels.set(compose(region || field, field, view.enabled.land), 4 * y * columns);
+    pixels.set(
+      elevation ? elevationPixels(field, unknown) : compose(region || field, field, view.enabled.land),
+      4 * y * columns,
+    );
     const end = performance.now();
     info.gridMs += ready - start;
     info.regionMs += filled - ready;

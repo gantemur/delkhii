@@ -363,3 +363,36 @@ h2 { margin: 0 0 12px; font-size: 14px; font-weight: 650; }
   #source { top: 8px; left: auto; right: 8px; bottom: auto; }
   #status { top: 52px; }
 }
+
+.chooser { display: flex; align-items: center; gap: 12px; justify-content: space-between; font-size: 14px; }
+.chooser label { font-weight: 650; }
+#base {
+  min-width: 0;
+  flex: 1;
+  color: var(--text);
+  font: inherit;
+  background: #1b2f3c;
+  border: 1px solid #496575;
+  border-radius: 6px;
+  padding: 9px 5px;
+  cursor: pointer;
+}
+#base:focus-visible { outline: 2px solid var(--accent); }
+#relief-legend .gradient { position: relative; height: 12px; }
+#relief-legend .gradient::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: 58.823529%;
+  border-left: 1px solid white;
+}
+#relief-legend .ticks { grid-template-columns: 10fr auto 7fr; }
+#relief-legend p { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+#field-value { white-space: nowrap; }
+@media (max-width:760px) {
+  .chooser { grid-column: 1/-1; }
+  .details { gap: 12px; margin-top: 8px; }
+  #relief-legend .ticks { font-size: 11px; }
+  #status { max-width: 48%; margin: 0; }
+}

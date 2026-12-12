@@ -25,3 +25,9 @@ Delkhii evaluates land membership on chart-linear edges. Bumbug 0.2.0 provides s
 ## Feedback
 
 Please use [Delkhii issues](https://github.com/gantemur/delkhii/issues) to describe what happened and what you expected. Include your browser, device, language, layer choices and steps to reproduce. Reports from physical phones and Safari are especially useful. Remove sensitive details from screenshots.
+
+## Гадаргын өндөр · Elevation
+
+Гадаргын өндрийг сонгоход өгөгдөл ачаална. Метрээр өгсөн сөрөг утга хуурай газарт ч тохиолдоно.
+
+Choose Elevation to load [Gazar’s 0.25° reduction](data/relief/0.1.0/NOTICE.txt) of NOAA ETOPO 2022 ice-surface relief and bathymetry (CC0 1.0). The selected value is the encoded mean for one cell in metres relative to EGM2008. At an exact pole it is the mean of the adjoining row. The full value is in the source dialog and readout tooltip. A negative value can occur on land. The fixed scale runs from −10,000 to +7,000 m. Display colours use the arithmetic mean of known screen samples. Fine features are smoothed and model accuracy varies. The outline is independent. See the [data manifest](data/relief/0.1.0/manifest.json) for provenance and limits.

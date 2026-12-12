@@ -1,10 +1,11 @@
+import { loadRelief } from '../geo/relief.js';
 import { sample, gridCache } from './sampling.js';
 import { load } from '../geo/earth.js';
 import { prepareEdges, traceShores } from './renderer.js';
 import { portFor } from './geometry.js';
 
 const cache = gridCache();
-let bundle, edges, job;
+let bundle, edges, job, relief;
 const channel = new MessageChannel();
 function advance() {
   if (!job) return;
@@ -43,11 +44,23 @@ self.onmessage = async ({ data }) => {
     } catch (error) {
       self.postMessage({ failed: String(error) });
     }
+  } else if (data.loadRelief) {
+    try {
+      relief = await loadRelief();
+      self.postMessage({ reliefReady: relief.timings });
+    } catch (error) {
+      self.postMessage({ reliefError: String(error) });
+    }
   } else if (data.cancel) {
     if (job?.generation === data.cancel) job = null;
   } else {
     const { view, generation } = data;
-    job = { view, generation, iterator: sample(view, false, bundle, cache), start: performance.now() };
+    job = {
+      view,
+      generation,
+      iterator: sample(view, false, bundle, cache, undefined, relief),
+      start: performance.now(),
+    };
     advance();
   }
 };

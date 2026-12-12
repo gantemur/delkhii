@@ -28,6 +28,7 @@
         <div id="surface" tabindex="0" role="group" data-label="globe" aria-describedby="globe-help keyboard-help"></div>
         <div id="source" hidden>
           <button type="button" id="about" aria-haspopup="dialog" data-label="metadata">
+            <span id="relief-credit" hidden>NOAA ETOPO 2022 · Gazar</span>
             <span>Made with Natural Earth</span>
             <span data-text="credit"></span>
           </button>
@@ -42,6 +43,20 @@
       <p class="visually-hidden" id="keyboard-help" data-text="keyboard"></p>
     </div>
     <aside class="details" data-label="details">
+      <div class="chooser">
+        <label for="base" data-text="surface"></label>
+        <select id="base" disabled autocomplete="off">
+          <option value="geography" data-text="geography"></option>
+          <option value="elevation" data-text="elevation"></option>
+          <option value="analytic" data-text="field"></option>
+        </select>
+      </div>
+      <section id="relief-legend" hidden>
+        <h2>EGM2008 · m</h2>
+        <div class="gradient" aria-hidden="true"></div>
+        <div class="ticks"><span>−10000</span><span>0</span><span>7000</span></div>
+        <p data-text="resolution"></p>
+      </section>
       <section id="legend">
         <h2 data-text="legend">Дэлхийн гадарга</h2>
         <div class="key">
@@ -66,11 +81,9 @@
       <section aria-labelledby="layer-title">
         <h2 id="layer-title" data-text="layers">Давхаргууд</h2>
         <div class="layer-options">
-          <label><span data-text="land"></span><input type="checkbox" id="land" checked></label>
           <label><span data-text="outline"></span><input type="checkbox" id="outline" checked></label>
           <label><span data-text="grid">Шугамын тор</span><input type="checkbox" id="grid" checked></label>
           <label><span data-text="curves">Хиймэл муруй</span><input type="checkbox" id="curves"></label>
-          <label><span data-text="field">Хиймэл орон</span><input type="checkbox" id="field"></label>
         </div>
       </section>
     </aside>
@@ -78,6 +91,9 @@
   <dialog id="metadata" aria-labelledby="source-title">
     <form method="dialog"><button data-label="close">×</button></form>
     <h2 id="source-title" data-text="metadata"></h2>
+    <p data-text="reliefNote"></p>
+    <p id="raw-mean" hidden></p>
+    <pre id="relief-info"></pre>
     <p data-text="caveat"></p>
     <pre id="source-info"></pre>
     <details id="manifest"><summary data-text="manifest"></summary><pre></pre></details>

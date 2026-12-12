@@ -1,5 +1,13 @@
 export const translations = {
   mn: {
+    geography: 'Газар зүй',
+    elevation: 'Гадаргын өндөр',
+    mean: 'Нүдний дундаж',
+    polar: 'Туйлын дундаж',
+    resolution: '0.25° · Нүдний дундаж',
+    reliefError: 'Өндрийн өгөгдлийг шалгаж чадсангүй',
+    reliefNote:
+      'NOAA ETOPO 2022 · Gazar. Мөсний гадарга болон усан доорх ёроолын өндрийг EGM2008 геоидоос тооцсон. 0.25° нүд бүрийн талбайгаар жигнэсэн дундаж утгыг метрээр үзүүлэв. Туйлд захын мөрийн дунджийг авна. Сөрөг утга нь заавал ус гэсэн үг биш. Нарийвчлал газар бүрд өөр, жижиг хэлбэрүүд бүдгэрнэ. Хэмжилт, навигацид зориулаагүй.',
     development: 'Туршилтын хувилбар',
     legend: 'Дэлхийн гадарга',
     surface: 'Гадарга',
@@ -46,6 +54,14 @@ export const translations = {
     undefinedLongitude: 'Тодорхойгүй',
   },
   en: {
+    geography: 'Geography',
+    elevation: 'Elevation',
+    mean: 'Cell mean',
+    polar: 'Polar cap mean',
+    resolution: '0.25° · Cell means',
+    reliefError: 'Elevation could not be verified',
+    reliefNote:
+      'NOAA ETOPO 2022 · Gazar reduction. Ice surface and bathymetry in metres relative to EGM2008. Each 0.25° cell is an area-weighted mean. At a pole the value is the terminal row mean. Negative elevations can occur on land. Model accuracy varies and averaging hides fine features. Unsuitable for navigation or survey.',
     development: 'Development preview',
     legend: 'Earth surface',
     surface: 'Surface',

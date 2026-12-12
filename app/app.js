@@ -1,3 +1,5 @@
+import { loadRelief } from '../geo/relief.js';
+import { ramp } from './elevation.js';
 import { directionAt } from '../vendor/bumbug/index.js';
 import { classifier, load } from '../geo/earth.js';
 import { sample, membership, gridCache, colors } from './sampling.js';
@@ -7,6 +9,10 @@ import { syntheticLayers as layers } from './layers.js';
 import { createRenderer } from './renderer.js';
 import { translations } from './text.js';
 
+const choice = document.querySelector('#base');
+const reliefLegend = document.querySelector('#relief-legend');
+reliefLegend.querySelector('.gradient').style.background = ramp;
+let relief, reliefFailure, loadingRelief;
 const canvas = document.querySelector('#globe');
 const surface = document.querySelector('#surface');
 const zoomIn = document.querySelector('#zoom-in');
@@ -18,7 +24,7 @@ const readout = {
 };
 
 const render = createRenderer(canvas);
-const enabled = { grid: true, curves: false, field: false, land: true, outline: true };
+const enabled = { grid: true, curves: false, elevation: false, field: false, land: true, outline: true };
 let camera = DEFAULT_CAMERA;
 let selection = frameAt(0, 0).n;
 let language = 'mn';
@@ -36,8 +42,13 @@ function radiusFor(width, height) {
 const status = document.querySelector('#status');
 const cache = gridCache();
 const mode = 'cached';
-let bundle, worker, timer, active = 0, revision = 0;
-let phase = 'loading', partial = false;
+let bundle,
+  worker,
+  timer,
+  active = 0,
+  revision = 0;
+let phase = 'loading',
+  partial = false;
 
 function message(key) {
   phase = key;
@@ -61,6 +72,7 @@ function fail(error) {
   worker?.terminate();
   worker = null;
   bundle = null;
+  choice.disabled = true;
   canvas.width = canvas.width;
   document.querySelector('#source').hidden = true;
   document.querySelector('#unknown').hidden = true;
@@ -72,7 +84,7 @@ function paint(view, result, next) {
   render(view, result);
   partial = Boolean(result.info.trace?.gaps);
   document.querySelector('#unknown').hidden = !result.info.unknown;
-  document.querySelector('#legend').hidden = !view.enabled.land || (view.enabled.field && !result.info.unknown);
+  document.querySelector('#legend').hidden = !view.enabled.land && !result.info.unknown;
   message(next);
 }
 
@@ -98,7 +110,7 @@ function invalidate() {
   renderPending = true;
   requestAnimationFrame(() => {
     renderPending = false;
-    if (!bundle) return;
+    if (!bundle || (enabled.elevation && !relief)) return;
     try {
       const { width, height } = canvas.getBoundingClientRect();
       if (width <= 0 || height <= 0) return;
@@ -118,7 +130,7 @@ function invalidate() {
         selection,
         labels,
       };
-      const result = sample(view, true, bundle, cache).next();
+      const result = sample(view, true, bundle, cache, undefined, relief).next();
       if (!result.done) throw Error('Incomplete preview');
       paint(view, result.value, 'preview');
       const generation = revision;
@@ -133,13 +145,14 @@ async function start() {
   try {
     worker = new Worker(new URL('./refine.js', import.meta.url), { type: 'module' });
     const ready = new Promise((resolve, reject) => {
-      worker.onerror = event => reject(Error(event.message));
-      worker.onmessage = ({data}) => data.ready ? resolve() : reject(Error(data.failed));
-      worker.postMessage({init: true});
+      worker.onerror = (event) => reject(Error(event.message));
+      worker.onmessage = ({ data }) => (data.ready ? resolve() : reject(Error(data.failed)));
+      worker.postMessage({ init: true });
     });
     const [earth] = await Promise.all([load(), ready]);
-    worker.onerror = event => fail(event.message);
+    worker.onerror = (event) => fail(event.message);
     bundle = earth;
+    choice.disabled = false;
     document.querySelector('#source').hidden = false;
     document.querySelector('#source-info').textContent = earth.notice;
     updateReadout();
@@ -169,7 +182,26 @@ function updateReadout() {
   readout.latitude.textContent = formatAngle(latitude);
   readout.longitude.textContent = longitude === null ? labels.undefinedLongitude : formatAngle(longitude);
   document.querySelector('#value-label').textContent = enabled.field ? labels.value : labels.surface;
-  if (enabled.field) readout.value.textContent = value.format(layers.field.sample(selection));
+  readout.value.removeAttribute('title');
+  const rawMean = document.querySelector('#raw-mean');
+  rawMean.hidden = true;
+  if (enabled.elevation) {
+    const selected = relief?.select(selection);
+    document.querySelector('#value-label').textContent =
+      selected?.kind === 'pole' ? labels.polar : labels.mean;
+    readout.value.textContent = selected?.valid
+      ? new Intl.NumberFormat(language, { maximumFractionDigits: 2, useGrouping: false }).format(
+          selected.value,
+        ) + ' m'
+      : relief || reliefFailure
+        ? labels.unknown
+        : '…';
+    if (selected?.valid) {
+      readout.value.title = String(selected.value) + ' m';
+      rawMean.textContent = document.querySelector('#value-label').textContent + ' · ' + readout.value.title;
+      rawMean.hidden = false;
+    }
+  } else if (enabled.field) readout.value.textContent = value.format(layers.field.sample(selection));
   else if (!bundle) readout.value.textContent = '…';
   else {
     const hit = membership(classifier(bundle, mode))(selection);
@@ -225,15 +257,58 @@ function setLanguage(next) {
 for (const button of document.querySelectorAll('[data-language]')) {
   button.addEventListener('click', () => setLanguage(button.dataset.language));
 }
-for (const layer of Object.keys(enabled)) {
-  const control = document.querySelector(`#${layer}`);
+function beginRelief() {
+  const ready = new Promise((resolve, reject) => {
+    const receive = ({ data }) => {
+      if (!data.reliefReady && !data.reliefError) return;
+      worker.removeEventListener('message', receive);
+      if (data.reliefReady) resolve();
+      else reject(Error(data.reliefError));
+    };
+    worker.addEventListener('message', receive);
+    worker.postMessage({ loadRelief: true });
+  });
+  return Promise.all([loadRelief(), ready])
+    .then(
+      ([grid]) => {
+        relief = grid;
+        document.querySelector('#relief-info').textContent = grid.notice;
+      },
+      (error) => {
+        reliefFailure = error;
+      },
+    )
+    .then(() => {
+      if (bundle && enabled.elevation) changeBase();
+    });
+}
+function changeBase() {
+  enabled.land = choice.value === 'geography';
+  enabled.field = choice.value === 'analytic';
+  enabled.elevation = choice.value === 'elevation';
+  document.querySelector('.scale').hidden = !enabled.field;
+  reliefLegend.hidden = !enabled.elevation;
+  document.querySelector('#relief-credit').hidden = !enabled.elevation;
+  document.querySelector('#legend').hidden = !enabled.land;
+  document.querySelector('#unknown').hidden = true;
+  for (const el of document.querySelectorAll('.key span:not(#unknown)')) el.hidden = !enabled.land;
+  canvas.width = canvas.width;
+  status.title = '';
+  message('loading');
+  updateReadout();
+  invalidate();
+  if (enabled.elevation && !relief) {
+    if (reliefFailure) {
+      status.title = String(reliefFailure);
+      message('reliefError');
+    } else loadingRelief ??= beginRelief();
+  }
+}
+choice.addEventListener('change', changeBase);
+for (const layer of ['grid', 'outline', 'curves']) {
+  const control = document.querySelector('#' + layer);
   control.addEventListener('change', () => {
     enabled[layer] = control.checked;
-    updateReadout();
-    document.querySelector('.scale').hidden = !enabled.field;
-    for (const swatch of document.querySelectorAll('.key span:not(#unknown)')) {
-      swatch.hidden = !enabled.land || enabled.field;
-    }
     invalidate();
   });
 }

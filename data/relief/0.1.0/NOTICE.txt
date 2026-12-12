@@ -1,0 +1,15 @@
+Gazar signed global relief candidate 0.1.0
+Data: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/).
+NOAA National Centers for Environmental Information (2022), ETOPO 2022 15 Arc-Second Global Relief Model.
+https://doi.org/10.25921/fd45-gt74
+Specific source: ETOPO 2022 v1, 60 arc-second global ice-surface elevation GeoTIFF.
+https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/60s/60s_surface_elev_gtif/ETOPO_2022_v1_60s_N90W180_surface.tif
+Accessed 2026-12-12 (UTC). SHA-256: 9d27d4b8ea8e76977e2988bca667d7c8fa68b927355feffcddd6b4875a7fd08e
+MacFerrin et al. (2025), The Earth Topography 2022 (ETOPO 2022) global DEM.
+https://doi.org/10.5194/essd-17-1835-2025
+
+This derivative reports signed area-weighted cell-average metres relative to EGM2008.
+It represents the source ice surface and bathymetry and carries the source's
+limitations. No land/water classifications are supplied. Coastal and other
+fine features may be smoothed or lost. This field is supplied as is without
+warranty and is unsuitable for navigation, survey or safety-critical use.
