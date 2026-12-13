@@ -22,8 +22,9 @@
   <main>
     <div class="explorer">
       <div class="stage" id="stage">
-        <p class="projection" data-text="projection">Ортографик тусгал</p>
+        <p class="projection" id="projection-caption" data-text="projection">Ортографик тусгал</p>
         <p id="status" role="status" hidden></p>
+        <button id="retry" type="button" data-text="retry" hidden>Дахин оролдох</button>
         <canvas id="globe" aria-hidden="true"></canvas>
         <div id="surface" tabindex="0" role="group" data-label="globe" aria-describedby="globe-help keyboard-help"></div>
         <div id="source" hidden>
@@ -44,12 +45,30 @@
     </div>
     <aside class="details" data-label="details">
       <div class="chooser">
-        <label for="base" data-text="surface"></label>
-        <select id="base" disabled autocomplete="off">
-          <option value="geography" data-text="geography"></option>
-          <option value="elevation" data-text="elevation"></option>
-          <option value="analytic" data-text="field"></option>
-        </select>
+        <div class="chooser-row">
+          <label for="projection" data-text="mapChoice">Харагдац</label>
+          <select id="projection" autocomplete="off">
+            <option value="globe" data-text="viewGlobe">Бөмбөрцөг</option>
+            <option value="equirectangular" data-text="equirectangular">Эквидистант цилиндр</option>
+            <option value="mollweide" data-text="mollweide">Мольвейде</option>
+          </select>
+        </div>
+        <div id="flat-controls" hidden>
+          <div class="drag-modes" role="group" data-label="dragModes">
+            <button type="button" data-drag="pan" data-text="pan" aria-pressed="true">Зөөх</button>
+            <button type="button" data-drag="recenter" data-text="recenter" aria-pressed="false">Төв солих</button>
+          </div>
+          <button id="centre-selection" type="button" data-text="centreSelection">Сонгосон цэгт төвлөрөх</button>
+          <p id="map-note"></p>
+        </div>
+        <div class="chooser-row">
+          <label for="base" data-text="surface"></label>
+          <select id="base" disabled autocomplete="off">
+            <option value="geography" data-text="geography"></option>
+            <option value="elevation" data-text="elevation"></option>
+            <option value="analytic" data-text="field"></option>
+          </select>
+        </div>
       </div>
       <section id="relief-legend" hidden>
         <h2>EGM2008 · m</h2>

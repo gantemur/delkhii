@@ -8,6 +8,10 @@ import { cameraAt, DEFAULT_CAMERA, MAX_SCALE, MIN_SCALE, rotate, zoom } from './
 import { syntheticLayers as layers } from './layers.js';
 import { createRenderer } from './renderer.js';
 import { translations } from './text.js';
+import { mapDirectionAt } from '../vendor/bumbug-0.3.1/index.js';
+import { initialMap, mapView, moveMap, portForMap, recenterMap } from './map-view.js';
+import { mapCache, sampleMap } from './map-sampling.js';
+import { createMapRenderer } from './map-renderer.js';
 
 const choice = document.querySelector('#base');
 const reliefLegend = document.querySelector('#relief-legend');
@@ -24,6 +28,42 @@ const readout = {
 };
 
 const render = createRenderer(canvas);
+const drawMap = createMapRenderer(canvas);
+const flatCache = mapCache();
+const chooser = document.querySelector('#projection');
+const stage = document.querySelector('#stage');
+const retry = document.querySelector('#retry');
+const flatControls = document.querySelector('#flat-controls');
+const mapStates = { equirectangular: initialMap(), mollweide: initialMap() };
+let projection = 'globe';
+const isMap = () => projection !== 'globe';
+let invalidatedAt = performance.now();
+
+function currentMap() {
+  const { width, height } = canvas.getBoundingClientRect();
+  return mapView(projection, mapStates[projection], width, height);
+}
+
+function mapControls() {
+  const flat = isMap();
+  stage.toggleAttribute('data-map', flat);
+  flatControls.hidden = !flat;
+  document.querySelector('#projection-caption').textContent = labels[flat ? projection : 'projection'];
+  surface.setAttribute('aria-label', labels[flat ? 'mapSurface' : 'globe']);
+  document.querySelector('#globe-help').textContent =
+    labels[flat ? (mapStates[projection].drag === 'pan' ? 'panHelp' : 'recenterHelp') : 'gestures'];
+  document.querySelector('#keyboard-help').textContent = labels[flat ? 'mapKeys' : 'keyboard'];
+  if (flat) {
+    document.querySelector('#map-note').textContent = labels[projection + 'Note'];
+    for (const button of flatControls.querySelectorAll('[data-drag]')) {
+      button.setAttribute('aria-pressed', String(mapStates[projection].drag === button.dataset.drag));
+    }
+  }
+  const scale = flat ? mapStates[projection].zoom : camera.scale;
+  zoomIn.disabled = scale === MAX_SCALE;
+  zoomOut.disabled = scale === MIN_SCALE;
+}
+
 const enabled = { grid: true, curves: false, elevation: false, field: false, land: true, outline: true };
 let camera = DEFAULT_CAMERA;
 let selection = frameAt(0, 0).n;
@@ -52,11 +92,14 @@ let phase = 'loading',
 
 function message(key) {
   phase = key;
+  retry.hidden = key !== 'error' && key !== 'reliefError';
   status.textContent =
-    key === 'preview' && enabled.outline
-      ? labels.pending
-      : key === 'settled' && partial
-        ? labels.incomplete
+    key === 'preview' && isMap() && (enabled.grid || enabled.curves || enabled.outline)
+      ? labels.mapPending
+      : key === 'preview' && enabled.outline
+        ? labels.pending
+        : key === 'settled' && partial
+          ? labels[isMap() ? 'mapPartial' : 'incomplete']
         : (labels[key] ?? '');
   status.hidden = !status.textContent;
 }
@@ -81,8 +124,23 @@ function fail(error) {
   updateReadout();
 }
 function paint(view, result, next) {
-  render(view, result);
+  const started = performance.now();
+  (view.projection ? drawMap : render)(view, result);
+  result.info.paintMs = performance.now() - started;
   partial = Boolean(result.info.trace?.gaps);
+  if (view.projection) {
+    const { counts, trace } = result.info;
+    status.title = [
+      counts.unresolved && labels.projectionUnknown + ' · ' + counts.unresolved,
+      counts.missing && labels.unknown + ' · ' + counts.missing,
+      trace?.gaps && labels.mapPartial + ' · ' + trace.gaps + ' (' + trace.extent.toFixed(1) + ' px)',
+    ].filter(Boolean).join(' / ');
+  } else status.title = '';
+  window.dispatchEvent(new CustomEvent('delkhii-frame', { detail: {
+    revision, projection: view.projection || 'globe', phase: next, at: performance.now(),
+    elapsed: performance.now() - invalidatedAt, info: result.info,
+  } }));
+
   document.querySelector('#unknown').hidden = !result.info.unknown;
   document.querySelector('#legend').hidden = !view.enabled.land && !result.info.unknown;
   message(next);
@@ -104,6 +162,7 @@ function settle(view, generation) {
   worker.postMessage({ view, generation });
 }
 function invalidate() {
+  invalidatedAt = performance.now();
   revision++;
   cancel();
   if (!bundle || renderPending) return;
@@ -118,7 +177,9 @@ function invalidate() {
       // Once the disc encloses the rectangle a larger hit target has no effect.
       surface.style.setProperty('--diameter', Math.min(2 * radius, Math.hypot(width, height) + 2) + 'px');
       renderedDpr = devicePixelRatio;
+      const flat = isMap();
       const view = {
+        ...(flat ? mapView(projection, mapStates[projection], width, height) : {}),
         width,
         height,
         radius,
@@ -130,7 +191,7 @@ function invalidate() {
         selection,
         labels,
       };
-      const result = sample(view, true, bundle, cache, undefined, relief).next();
+      const result = (flat ? sampleMap(view, true, bundle, flatCache, relief) : sample(view, true, bundle, cache, undefined, relief)).next();
       if (!result.done) throw Error('Incomplete preview');
       paint(view, result.value, 'preview');
       const generation = revision;
@@ -142,14 +203,20 @@ function invalidate() {
 }
 
 async function start() {
+  const started = performance.now();
   try {
     worker = new Worker(new URL('./refine.js', import.meta.url), { type: 'module' });
     const ready = new Promise((resolve, reject) => {
       worker.onerror = (event) => reject(Error(event.message));
-      worker.onmessage = ({ data }) => (data.ready ? resolve() : reject(Error(data.failed)));
+      worker.onmessage = ({ data }) => (data.ready ? resolve(data) : reject(Error(data.failed)));
       worker.postMessage({ init: true });
     });
-    const [earth] = await Promise.all([load(), ready]);
+    let loadTimings;
+    const [earth, prepared] = await Promise.all([load(timing => { loadTimings = timing; }), ready]);
+    window.dispatchEvent(new CustomEvent('delkhii-load', { detail: {
+      earth: loadTimings, worker: prepared.earthTimings, prepareEdgesMs: prepared.prepareEdgesMs,
+      wallMs: performance.now() - started,
+    } }));
     worker.onerror = (event) => fail(event.message);
     bundle = earth;
     choice.disabled = false;
@@ -227,10 +294,23 @@ function pickAt(clientX, clientY) {
   const { left, top, width, height } = canvas.getBoundingClientRect();
   const radius = radiusFor(width, height);
   const frame = frameAt(camera.longitude, camera.latitude);
+  if (isMap()) {
+    const result = mapDirectionAt(portForMap(currentMap()), clientX - left, clientY - top);
+    if (result.status === 'ok') pick(result.direction);
+    else {
+      status.textContent = labels[result.status === 'outside' ? 'mapOutside' : 'projectionUnknown'];
+      status.hidden = false;
+    }
+    return;
+  }
   pick(directionAt(portFor(frame, width, height, radius), clientX - left, clientY - top));
 }
 
 function reset() {
+  if (isMap()) {
+    setMap({ ...initialMap(), drag: mapStates[projection].drag });
+    return;
+  }
   setCamera(DEFAULT_CAMERA);
   pick(frameAt(camera.longitude, camera.latitude).n);
 }
@@ -250,6 +330,7 @@ function setLanguage(next) {
   for (const button of document.querySelectorAll('[data-language]')) {
     button.setAttribute('aria-pressed', String(button.dataset.language === next));
   }
+  mapControls();
   updateReadout();
   invalidate();
 }
@@ -273,6 +354,7 @@ function beginRelief() {
       ([grid]) => {
         relief = grid;
         document.querySelector('#relief-info').textContent = grid.notice;
+        window.dispatchEvent(new CustomEvent('delkhii-relief', { detail: grid.timings }));
       },
       (error) => {
         reliefFailure = error;
@@ -313,8 +395,52 @@ for (const layer of ['grid', 'outline', 'curves']) {
   });
 }
 document.querySelector('#reset').addEventListener('click', reset);
-zoomIn.addEventListener('click', () => setCamera(zoom(camera, 1.25)));
-zoomOut.addEventListener('click', () => setCamera(zoom(camera, 1 / 1.25)));
+function setMap(next) {
+  mapStates[projection] = next;
+  mapControls();
+  invalidate();
+}
+function mapCentre() {
+  const { width, height } = currentMap();
+  return [width / 2, height / 2];
+}
+function localPoint(x, y) {
+  const { left, top } = canvas.getBoundingClientRect();
+  return [x - left, y - top];
+}
+function mapMove(start, end, factor) {
+  setMap(moveMap(mapStates[projection], currentMap(), start, end, factor));
+}
+function zoomBy(factor, at) {
+  if (!isMap()) return setCamera(zoom(camera, factor));
+  const anchor = at ?? mapCentre();
+  mapMove(anchor, anchor, factor);
+}
+zoomIn.addEventListener('click', () => zoomBy(1.25));
+zoomOut.addEventListener('click', () => zoomBy(1 / 1.25));
+retry.addEventListener('click', () => location.reload());
+chooser.addEventListener('change', () => {
+  if (chooser.value !== 'globe' && !Object.hasOwn(mapStates, chooser.value)) return;
+  clearGesture();
+  projection = chooser.value;
+  mapControls();
+  canvas.width = canvas.width;
+  invalidate();
+});
+for (const button of flatControls.querySelectorAll('[data-drag]')) {
+  button.addEventListener('click', () => {
+    if (!isMap()) return;
+    clearGesture();
+    mapStates[projection] = { ...mapStates[projection], drag: button.dataset.drag };
+    mapControls();
+  });
+}
+document.querySelector('#centre-selection').addEventListener('click', () => {
+  if (!isMap()) return;
+  const state = mapStates[projection];
+  const { longitude, latitude } = coordinates(selection);
+  setMap({ ...recenterMap(state, longitude ?? state.longitude, latitude), centre: [0, 0] });
+});
 
 // Preserve exact integral-degree steps when starting on that lattice.
 // Dragged angles off the lattice keep their original fractional offset.
@@ -326,6 +452,13 @@ function keyStep(angle, delta, wrap) {
 }
 
 function step(east, north) {
+  if (isMap()) {
+    const state = mapStates[projection];
+    if (state.drag === 'recenter') return setMap(recenterMap(state,
+      keyStep(state.longitude, east, true), keyStep(state.latitude, north, false)));
+    const start = mapCentre();
+    return mapMove(start, [start[0] + east * 3, start[1] - north * 3]);
+  }
   setCamera(
     cameraAt(keyStep(camera.longitude, east, true), keyStep(camera.latitude, north, false), camera.scale),
   );
@@ -340,7 +473,11 @@ const keys = {
   '=': () => zoomIn.click(),
   '-': () => zoomOut.click(),
   Home: reset,
-  Enter: () => pick(frameAt(camera.longitude, camera.latitude).n),
+  Enter: () => {
+    if (!isMap()) return pick(frameAt(camera.longitude, camera.latitude).n);
+    const result = mapDirectionAt(portForMap(currentMap()), ...mapCentre());
+    if (result.status === 'ok') pick(result.direction);
+  },
 };
 surface.addEventListener('keydown', (event) => {
   if (event.altKey || event.ctrlKey || event.metaKey || !Object.hasOwn(keys, event.key)) return;
@@ -354,7 +491,7 @@ surface.addEventListener(
     event.preventDefault();
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? surface.clientHeight : 1;
     const delta = Math.max(-500, Math.min(500, event.deltaY * unit));
-    setCamera(zoom(camera, Math.exp(-delta * 0.0015)));
+    zoomBy(Math.exp(-delta * 0.0015), localPoint(event.clientX, event.clientY));
   },
   { passive: false },
 );
@@ -362,9 +499,9 @@ surface.addEventListener(
 const pointers = new Map();
 let moved = false;
 
-function distance() {
+function pinch() {
   const [a, b] = pointers.values();
-  return Math.hypot(a.x - b.x, a.y - b.y);
+  return { distance: Math.hypot(a.x - b.x, a.y - b.y), centre: localPoint((a.x + b.x) / 2, (a.y + b.y) / 2) };
 }
 
 surface.addEventListener('pointerdown', (event) => {
@@ -379,10 +516,13 @@ surface.addEventListener('pointermove', (event) => {
   if (!previous) return;
   const current = { x: event.clientX, y: event.clientY };
   if (pointers.size === 2) {
-    const before = distance();
+    const before = pinch();
     pointers.set(event.pointerId, current);
-    const after = distance();
-    if (before > 0 && after > 0) setCamera(zoom(camera, after / before));
+    const after = pinch();
+    if (before.distance > 0 && after.distance > 0) {
+      if (isMap()) mapMove(before.centre, after.centre, after.distance / before.distance);
+      else zoomBy(after.distance / before.distance);
+    }
     return;
   }
 
@@ -391,6 +531,11 @@ surface.addEventListener('pointermove', (event) => {
   if (!moved && Math.hypot(dx, dy) < 4) return;
   moved = true;
   pointers.set(event.pointerId, current);
+  if (isMap()) {
+    const state = mapStates[projection], view = currentMap();
+    if (state.drag === 'pan') return mapMove(localPoint(previous.x, previous.y), localPoint(current.x, current.y));
+    return setMap(recenterMap(state, state.longitude - dx / view.scale, state.latitude + dy / view.scale));
+  }
   const { width, height } = canvas.getBoundingClientRect();
   const radiansPerPixel = 1 / radiusFor(width, height);
   setCamera(rotate(camera, -dx * radiansPerPixel, dy * radiansPerPixel));
@@ -402,7 +547,9 @@ surface.addEventListener('pointerup', (event) => {
 });
 
 function cancelGesture(event) {
-  if (!pointers.has(event.pointerId)) return;
+  if (pointers.has(event.pointerId)) clearGesture();
+}
+function clearGesture() {
   const active = [...pointers.keys()];
   pointers.clear();
   for (const id of active) {
