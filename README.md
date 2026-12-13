@@ -33,3 +33,19 @@ Please use [Delkhii issues](https://github.com/gantemur/delkhii/issues) to descr
 Гадаргын өндрийг сонгоход өгөгдөл ачаална. Метрээр өгсөн сөрөг утга хуурай газарт ч тохиолдоно.
 
 Choose Elevation to load [Gazar’s 0.25° reduction](data/relief/0.1.0/NOTICE.txt) of NOAA ETOPO 2022 ice-surface relief and bathymetry (CC0 1.0). The selected value is the encoded mean for one cell in metres relative to EGM2008. At an exact pole it is the mean of the adjoining row. The full value is in the source dialog and readout tooltip. A negative value can occur on land. The fixed scale runs from −10,000 to +7,000 m. Display colours use the arithmetic mean of known screen samples. Fine features are smoothed and model accuracy varies. The outline is independent. See the [data manifest](data/relief/0.1.0/manifest.json) for provenance and limits.
+
+## Гармоникууд · Harmonics
+
+Цэг сонгож эх утга, ойролцоолол, тэдгээрийн зөрүүг харьцуулна. Тэгтэй ойролцоо үед өнгө нь тэмдгийг буруу харуулж болно. Тоон утгыг уншина уу.
+
+Under Surface, try **Pure harmonic**. Choose a degree through 4, family and member. Rotate the pattern independently of the camera. The classification distinguishes an orthonormal basis, a general basis and a redundant frame. The colour range is separate from mathematical normalization. **Synthetic spectrum** uses small examples through degree 2 to show how a cutoff changes the fit.
+
+In **Relief spectrum**, choose Original, Reconstruction or Residual and pick a point. The cutoff keeps all degrees through 0, 8, 32 or 64. Residual means original minus reconstruction. Try the example at 64. The cell is +2,755 m and the fit is about −3,319 m. The difference exceeds +6,074 m even though the residual colours stop at ±2,500 m. Readouts use direct evaluation before colour clipping. If verification fails, use Retry. While the display is unverified, residual colours and their key are hidden.
+
+### How to read the relief
+
+- **Source and quantization.** Delkhii derives the [spectrum](spectrum/manifest.json) from the signed quarter-degree cell means described above. The source is NOAA NCEI, ETOPO 2022, 60 arc-second ice surface and bathymetry, [DOI 10.25921/fd45-gt74](https://doi.org/10.25921/fd45-gt74), CC0 1.0. Gazar averaged blocks by area on a sphere using geodetic latitude. Rounding to whole metres relative to EGM2008 adds up to half a metre. The selected value at a pole averages the terminal row.
+- **Truncation.** The projection treats each encoded cell as constant. It integrates longitude analytically and uses order-16 Gauss–Legendre quadrature in latitude per band. The 4,225 real orthonormal coefficients through degree 64 use no phase factor. Negative orders use sine and positive orders cosine. Removing higher degrees smooths terrain and can introduce overshoot or reverse signs. At 64, global residual RMS is about 482 m against the encoded cells. Local errors can exceed 4 km.
+- **Display.** Colours interpolate the reconstruction on a regular spherical grid. Residual colours subtract that interpolation from the cell value. Even a checked view can show the opposite sign near zero. Use the selected numbers for comparisons. Grey can indicate a missing sample or a suppressed layer. The coastline comes from Natural Earth independently of this field.
+
+Bumbug 0.4.0 supplies harmonic evaluation, families, grids and field interpolation. The data terms do not grant a software license. The preview is unsuitable for navigation, surveying or safety decisions.

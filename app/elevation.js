@@ -1,5 +1,5 @@
 // Fixed metre stops. Interpolate sRGB components, then quantize only once.
-const stops = [
+export const stops = [
   [-10000, [10, 20, 59]],
   [-6000, [23, 60, 119]],
   [-3500, [34, 112, 163]],

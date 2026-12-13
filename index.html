@@ -66,10 +66,87 @@
           <select id="base" disabled autocomplete="off">
             <option value="geography" data-text="geography"></option>
             <option value="elevation" data-text="elevation"></option>
+            <option value="pure" data-lab="pure">Цэвэр гармоник</option>
+            <option value="real" data-lab="real">Газрын гадаргын спектр</option>
+            <option value="spectrum" data-lab="spectrum">Хиймэл спектр</option>
             <option value="analytic" data-text="field"></option>
           </select>
         </div>
       </div>
+      <section id="harmonics" hidden>
+        <h2 id="lab-title"></h2>
+        <div id="pure-options">
+          <div class="pair">
+            <label><span data-lab="degree"></span>
+              <select id="degree"><option>0</option><option selected>1</option><option>2</option><option>3</option><option>4</option></select>
+            </label>
+            <label><span data-lab="family"></span><select id="family"></select></label>
+          </div>
+          <label><span data-lab="member"></span><select id="member"></select></label>
+          <p id="classification"></p>
+          <details id="orientation">
+            <summary data-lab="pattern"></summary>
+            <div class="angles">
+              <label><span data-lab="yaw"></span><input id="yaw" type="number" value="0" min="-180" max="180"></label>
+              <label><span data-lab="tilt"></span><input id="tilt" type="number" value="0" min="-180" max="180"></label>
+              <label><span data-lab="roll"></span><input id="roll" type="number" value="0" min="-180" max="180"></label>
+            </div>
+            <p id="axis"></p>
+          </details>
+          <label><span data-lab="scale"></span>
+            <select id="amplitude">
+              <option value="fixed" data-lab="fixed"></option>
+              <option value="peak" data-lab="peak"></option>
+            </select>
+          </label>
+        </div>
+        <div id="synthetic-options" hidden>
+          <label id="fixture-control"><span data-lab="case"></span>
+            <select id="fixture"><option value="mixed" data-lab="mixed"></option><option value="constant" data-lab="constant"></option></select>
+          </label>
+          <label><span data-lab="layer"></span>
+            <select id="quantity">
+              <option value="source" data-lab="source"></option>
+              <option value="fit" selected data-lab="fit"></option>
+              <option value="difference" data-lab="difference"></option>
+            </select>
+          </label>
+          <label id="prefix-control" hidden><span data-lab="cutoff"></span>
+            <select id="prefix">
+              <option value="0">L = 0</option><option value="8">L = 8</option>
+              <option value="32">L = 32</option><option value="64" selected>L = 64</option>
+            </select>
+          </label>
+          <label id="synthetic-cutoff"><span><span data-lab="cutoff"></span> L = <output id="limit" for="cutoff">1</output></span>
+            <input id="cutoff" type="range" min="0" max="2" value="1" step="1">
+          </label>
+          <dl class="readout">
+            <dt data-lab="source"></dt><dd id="original"></dd>
+            <dt data-lab="fit"></dt><dd id="fit"></dd>
+            <dt data-lab="difference"></dt><dd id="difference"></dd>
+            <dt data-lab="mean"></dt><dd id="global"></dd>
+            <dt data-lab="rms"></dt><dd id="rms"></dd>
+            <dt data-lab="explained"></dt><dd id="explained"></dd>
+          </dl>
+          <p id="power-now"></p>
+          <p><span data-lab="power"></span> Eℓ / 4π · <span id="power-unit">m²</span></p>
+          <div id="powers"></div>
+          <p id="bar-note" data-lab="bars" hidden></p>
+        </div>
+        <div id="lab-key">
+          <p id="magnitude"></p>
+          <div id="lab-ramp" class="gradient"></div>
+          <div id="lab-ticks" class="ticks"></div>
+        </div>
+        <p id="quality" role="status"></p>
+        <p id="clipping"></p>
+        <div id="relief-note" hidden>
+          <p data-lab="cells"></p>
+          <p data-lab="smooth"></p>
+          <button type="button" id="example-cell" data-lab="example"></button>
+        </div>
+        <button type="button" id="lab-retry" data-lab="retry" hidden></button>
+      </section>
       <section id="relief-legend" hidden>
         <h2>EGM2008 · m</h2>
         <div class="gradient" aria-hidden="true"></div>

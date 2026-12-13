@@ -1,9 +1,13 @@
+import { loadSpectrum } from './relief-spectrum.js';
+import { createLab } from './lab.js';
+import { raster } from './harmonic-raster.js';
+import { requests } from './requests.js';
 import { loadRelief } from '../geo/relief.js';
 import { ramp } from './elevation.js';
 import { directionAt } from '../vendor/bumbug/index.js';
 import { classifier, load } from '../geo/earth.js';
 import { sample, membership, gridCache, colors } from './sampling.js';
-import { DEG, portFor, frameAt, coordinates } from './geometry.js';
+import { direction, DEG, portFor, frameAt, coordinates } from './geometry.js';
 import { cameraAt, DEFAULT_CAMERA, MAX_SCALE, MIN_SCALE, rotate, zoom } from './camera.js';
 import { syntheticLayers as layers } from './layers.js';
 import { createRenderer } from './renderer.js';
@@ -13,6 +17,11 @@ import { initialMap, mapView, moveMap, portForMap, recenterMap } from './map-vie
 import { mapCache, sampleMap } from './map-sampling.js';
 import { createMapRenderer } from './map-renderer.js';
 
+const tickets = requests();
+const lab = createLab(changeBase, () => {
+  if (worker) changeBase();
+  else restart();
+});
 const choice = document.querySelector('#base');
 const reliefLegend = document.querySelector('#relief-legend');
 reliefLegend.querySelector('.gradient').style.background = ramp;
@@ -92,6 +101,12 @@ let phase = 'loading',
 
 function message(key) {
   phase = key;
+  if (lab.active() && !['loading','error'].includes(key)) {
+    status.textContent = key === 'preview' ? document.querySelector('#quality').textContent : '';
+    status.hidden = !status.textContent;
+    retry.hidden = true;
+    return;
+  }
   retry.hidden = key !== 'error' && key !== 'reliefError';
   status.textContent =
     key === 'preview' && isMap() && (enabled.grid || enabled.curves || enabled.outline)
@@ -105,15 +120,29 @@ function message(key) {
 }
 function cancel() {
   clearTimeout(timer);
+  tickets.cancel();
   if (active) {
     worker.postMessage({ cancel: active });
     active = 0;
   }
 }
+function displayFailure(error) {
+  cancel();
+  canvas.width = canvas.width;
+  status.title = String(error);
+  lab.quality(null,true);
+  message('preview');
+}
 function fail(error) {
   cancel();
+  stopSpectrumLoad();
+  spectrum = null;
   worker?.terminate();
   worker = null;
+  if (lab.active() && bundle) {
+    if (choice.value === 'real' && !lab.field) lab.refresh(null,true);
+    return displayFailure(error);
+  }
   bundle = null;
   choice.disabled = true;
   canvas.width = canvas.width;
@@ -141,6 +170,15 @@ function paint(view, result, next) {
     elapsed: performance.now() - invalidatedAt, info: result.info,
   } }));
 
+  if (view.harmonic) {
+    lab.quality(result.info);
+    message(next);
+    if (partial && next === 'settled') {
+      status.textContent = labels[view.projection ? 'mapPartial' : 'incomplete'];
+      status.hidden = false;
+    }
+    return;
+  }
   document.querySelector('#unknown').hidden = !result.info.unknown;
   document.querySelector('#legend').hidden = !view.enabled.land && !result.info.unknown;
   message(next);
@@ -149,27 +187,37 @@ function paint(view, result, next) {
 function settle(view, generation) {
   if (generation !== revision || !bundle) return;
   active = generation;
+  const job = tickets.begin(JSON.stringify(view.harmonic ?? null));
+  const owner = worker;
   worker.onmessage = ({ data }) => {
-    if (data.generation !== revision || data.generation !== active) return;
+    if (worker !== owner || data.generation !== revision || data.generation !== active || !tickets.accept(data.job)) return;
     active = 0;
     try {
       if (data.error) throw new Error(data.error);
-      paint(view, data, 'settled');
+      if (view.harmonic) {
+        const h = data.info?.harmonic;
+        if (!h || JSON.stringify(h.spec) !== job.key ||
+            (view.harmonic.real && h.qualified && !(h.resolved && h.gate?.ok && h.screen?.ok)) ||
+            (!h.qualified && lab.field.residual && !h.suppressed))
+          throw Error('Invalid display result');
+        paint(view, data, h.qualified ? 'settled' : 'preview');
+      } else paint(view, data, 'settled');
     } catch (error) {
-      fail(error);
+      if (lab.active()) displayFailure(error);
+      else fail(error);
     }
   };
-  worker.postMessage({ view, generation });
+  worker.postMessage({ view, generation, job });
 }
 function invalidate() {
   invalidatedAt = performance.now();
   revision++;
   cancel();
-  if (!bundle || renderPending) return;
+  if (!bundle || !worker || renderPending || choice.disabled || (lab.active() && !lab.field)) return;
   renderPending = true;
   requestAnimationFrame(() => {
     renderPending = false;
-    if (!bundle || (enabled.elevation && !relief)) return;
+    if (!bundle || !worker || choice.disabled || (lab.active() && !lab.field) || (enabled.elevation && !relief)) return;
     try {
       const { width, height } = canvas.getBoundingClientRect();
       if (width <= 0 || height <= 0) return;
@@ -188,27 +236,41 @@ function invalidate() {
         mode,
         frame: frameAt(camera.longitude, camera.latitude),
         enabled: { ...enabled },
+        harmonic: lab.field?.spec,
         selection,
         labels,
       };
-      const result = (flat ? sampleMap(view, true, bundle, flatCache, relief) : sample(view, true, bundle, cache, undefined, relief)).next();
+      const result = (view.harmonic ? raster(view,true,undefined,spectrum) : flat ? sampleMap(view, true, bundle, flatCache, relief) : sample(view, true, bundle, cache, undefined, relief)).next();
       if (!result.done) throw Error('Incomplete preview');
       paint(view, result.value, 'preview');
       const generation = revision;
       timer = setTimeout(() => settle(view, generation), 130);
     } catch (error) {
-      fail(error);
+      if (lab.active()) displayFailure(error);
+      else fail(error);
     }
   });
 }
 
+function restart() {
+  choice.disabled = true;
+  // Any previous reader belonged to the retired worker. Preserve lazy loading.
+  relief = loadingRelief = reliefFailure = undefined;
+  lab.quality(null);
+  start();
+}
 async function start() {
   const started = performance.now();
   try {
-    worker = new Worker(new URL('./refine.js', import.meta.url), { type: 'module' });
+    tickets.reset();
+    const owner = worker = new Worker(new URL('./refine.js', import.meta.url), { type: 'module' });
     const ready = new Promise((resolve, reject) => {
       worker.onerror = (event) => reject(Error(event.message));
-      worker.onmessage = ({ data }) => (data.ready ? resolve(data) : reject(Error(data.failed)));
+      worker.onmessage = ({ data }) => {
+        if (owner !== worker) return;
+        if (data.ready) resolve(data);
+        else if (data.failed) reject(Error(data.failed));
+      };
       worker.postMessage({ init: true });
     });
     let loadTimings;
@@ -217,11 +279,12 @@ async function start() {
       earth: loadTimings, worker: prepared.earthTimings, prepareEdgesMs: prepared.prepareEdgesMs,
       wallMs: performance.now() - started,
     } }));
-    worker.onerror = (event) => fail(event.message);
+    worker.onerror = event => { if (owner === worker) fail(event.message); };
     bundle = earth;
     choice.disabled = false;
-    document.querySelector('#source').hidden = false;
+    document.querySelector('#source').hidden = choice.value === 'pure';
     document.querySelector('#source-info').textContent = earth.notice;
+    if (enabled.elevation || choice.value === 'real') return changeBase();
     updateReadout();
     invalidate();
   } catch (error) {
@@ -252,6 +315,7 @@ function updateReadout() {
   readout.value.removeAttribute('title');
   const rawMean = document.querySelector('#raw-mean');
   rawMean.hidden = true;
+  if (lab.active()) return lab.read(selection);
   if (enabled.elevation) {
     const selected = relief?.select(selection);
     document.querySelector('#value-label').textContent =
@@ -318,6 +382,7 @@ function reset() {
 function setLanguage(next) {
   language = next;
   labels = translations[next];
+  lab.translate(next);
   message(phase);
   document.documentElement.lang = next;
   document.title = labels.title;
@@ -339,10 +404,11 @@ for (const button of document.querySelectorAll('[data-language]')) {
   button.addEventListener('click', () => setLanguage(button.dataset.language));
 }
 function beginRelief() {
+  const owner = worker;
   const ready = new Promise((resolve, reject) => {
     const receive = ({ data }) => {
       if (!data.reliefReady && !data.reliefError) return;
-      worker.removeEventListener('message', receive);
+      owner.removeEventListener('message', receive);
       if (data.reliefReady) resolve();
       else reject(Error(data.reliefError));
     };
@@ -352,33 +418,99 @@ function beginRelief() {
   return Promise.all([loadRelief(), ready])
     .then(
       ([grid]) => {
+        if (owner !== worker) return;
         relief = grid;
         document.querySelector('#relief-info').textContent = grid.notice;
         window.dispatchEvent(new CustomEvent('delkhii-relief', { detail: grid.timings }));
       },
       (error) => {
-        reliefFailure = error;
+        if (owner === worker) reliefFailure = error;
       },
     )
     .then(() => {
-      if (bundle && enabled.elevation) changeBase();
+      if (owner === worker && bundle && enabled.elevation) changeBase();
     });
 }
+// Only a verified pair from this worker lifetime can unlock the controls.
+let spectrum, loadingSpectrum, loadTicket = 0;
+function stopSpectrumLoad() {
+  if (!loadingSpectrum) return;
+  const { controller, owner, receive } = loadingSpectrum;
+  loadingSpectrum = null;
+  owner.removeEventListener('message',receive);
+  controller.abort();
+  if (worker === owner) owner.postMessage({ spectrumAbort:true });
+}
+async function beginSpectrum() {
+  const owner = worker, token = ++loadTicket;
+  const controller = new AbortController();
+  const current = () => worker === owner && loadingSpectrum?.token === token && choice.value === 'real';
+  const ready = new Promise((resolve,reject) => {
+    const receive = ({data}) => {
+      if (!current() || data.spectrumReply !== token) return;
+      owner.removeEventListener('message',receive);
+      if (data.error) reject(Error(data.error));
+      else resolve(data);
+    };
+    loadingSpectrum = { token, owner, controller, receive };
+    owner.addEventListener('message',receive);
+    controller.signal.addEventListener('abort',()=>reject(Error('Cancelled')),{once:true});
+    owner.postMessage({ spectrumLoad:token });
+  });
+  try {
+    const [input,reply] = await Promise.all([loadSpectrum(controller.signal),ready]);
+    if (!current()) return;
+    if (reply.sourceId !== input.sourceId || reply.coefficientId !== input.coefficientId ||
+        !Number.isFinite(reply.readyMs)) throw Error('Input identity mismatch');
+    loadingSpectrum = null;
+    spectrum = input;
+    document.querySelector('#relief-info').textContent = input.reader.notice;
+    window.dispatchEvent(new CustomEvent('delkhii-spectrum',{ detail:{
+      loadMs:input.loadMs, workerLoadMs:reply.readyMs, coefficientMs:input.coefficientMs } }));
+    changeBase();
+  } catch (error) {
+    if (!current()) return;
+    stopSpectrumLoad();
+    status.title = String(error);
+    lab.refresh(null,true);
+    message('preview');
+  }
+}
+
 function changeBase() {
+  const real = choice.value === 'real';
+  if (!real) stopSpectrumLoad();
+  const pure = choice.value === 'pure';
+  document.querySelector('#layer-title').parentElement.hidden = pure;
+  document.querySelector('#source').hidden = pure || !bundle;
+  for (const name of ['grid','outline','curves']) {
+    enabled[name] = !pure && document.getElementById(name).checked;
+  }
   enabled.land = choice.value === 'geography';
   enabled.field = choice.value === 'analytic';
   enabled.elevation = choice.value === 'elevation';
   document.querySelector('.scale').hidden = !enabled.field;
   reliefLegend.hidden = !enabled.elevation;
-  document.querySelector('#relief-credit').hidden = !enabled.elevation;
+  document.querySelector('#relief-credit').hidden = !enabled.elevation && !real;
   document.querySelector('#legend').hidden = !enabled.land;
   document.querySelector('#unknown').hidden = true;
   for (const el of document.querySelectorAll('.key span:not(#unknown)')) el.hidden = !enabled.land;
   canvas.width = canvas.width;
   status.title = '';
-  message('loading');
+  try {
+    lab.refresh(spectrum);
+  } catch (error) {
+    cancel();
+    status.title = String(error);
+    lab.unavailable();
+    message('preview');
+    return;
+  }
+  message(lab.field || real ? 'preview' : 'loading');
   updateReadout();
+  if (!worker && bundle) return restart();
   invalidate();
+  if (real && !spectrum && worker && !choice.disabled && !loadingSpectrum) beginSpectrum();
   if (enabled.elevation && !relief) {
     if (reliefFailure) {
       status.title = String(reliefFailure);
@@ -387,6 +519,9 @@ function changeBase() {
   }
 }
 choice.addEventListener('change', changeBase);
+document.querySelector('#example-cell').addEventListener('click',() => {
+  pick(direction(-155.625*DEG,19.375*DEG));
+});
 for (const layer of ['grid', 'outline', 'curves']) {
   const control = document.querySelector('#' + layer);
   control.addEventListener('change', () => {

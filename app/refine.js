@@ -1,3 +1,6 @@
+import { loadSpectrum } from './relief-spectrum.js';
+let spectrum, transaction;
+import { raster } from './harmonic-raster.js';
 import { loadRelief } from '../geo/relief.js';
 import { sample, gridCache } from './sampling.js';
 import { load } from '../geo/earth.js';
@@ -11,7 +14,7 @@ let bundle, edges, flatEdges, job, relief, tracedMap;
 const channel = new MessageChannel();
 function advance() {
   if (!job) return;
-  const { generation, view, iterator, start } = job;
+  const { generation, view, iterator, start, token } = job;
   try {
     if (!job.sample) {
       const result = iterator.next();
@@ -46,10 +49,10 @@ function advance() {
     }
     job = null;
     info.workerMs = performance.now() - start;
-    self.postMessage({ generation, pixels, info, commands }, transfers);
+    self.postMessage({ generation, job:token, pixels, info, commands }, transfers);
   } catch (error) {
     job = null;
-    self.postMessage({ generation, error: String(error) });
+    self.postMessage({ generation, job:token, error: String(error) });
   }
 }
 channel.port1.onmessage = advance;
@@ -65,6 +68,23 @@ self.onmessage = async ({ data }) => {
     } catch (error) {
       self.postMessage({ failed: String(error) });
     }
+  } else if (data.spectrumLoad) {
+    const token = data.spectrumLoad;
+    transaction?.abort();
+    const owner = transaction = new AbortController();
+    spectrum = undefined;
+    try {
+      const next = await loadSpectrum(owner.signal);
+      if (owner !== transaction) return;
+      spectrum = next;
+      self.postMessage({ spectrumReply:token, readyMs:next.loadMs,
+        sourceId:next.sourceId, coefficientId:next.coefficientId });
+    } catch (err) {
+      if (owner === transaction) self.postMessage({ spectrumReply:token, error:String(err) });
+    }
+  } else if (data.spectrumAbort) {
+    transaction?.abort();
+    transaction = spectrum = undefined;
   } else if (data.loadRelief) {
     try {
       relief = await loadRelief();
@@ -79,7 +99,9 @@ self.onmessage = async ({ data }) => {
     job = {
       view,
       generation,
-      iterator: view.projection ? sampleMap(view, false, bundle, flatCache, relief) : sample(view, false, bundle, cache, undefined, relief),
+      token: data.job,
+      iterator: view.harmonic?.real ? raster(view,false,undefined,spectrum)
+        : view.harmonic ? raster(view,false) : view.projection ? sampleMap(view, false, bundle, flatCache, relief) : sample(view, false, bundle, cache, undefined, relief),
       start: performance.now(),
     };
     advance();
